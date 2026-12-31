@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id)
 const CONNECT_MS = 30_000
-const QUIET_MS = 6000
+const QUIET_MS = 6000, LOST_MS = 20_000
 const NO_ANSWER = 'No hubo respuesta. Revisá la contraseña y que Vigía esté abierto en la PC.'
 const view = new LiveView($('video'), $('note'), $('sound'))
 let leave = () => {}
@@ -24,7 +24,12 @@ async function enter (password, site) {
     }
     leave = () => end('')
     // A cut takes the browser half a minute to notice, and meanwhile the last picture would look live.
-    const watch = setInterval(() => { if (opened && online) $('status').textContent = Date.now() - lastData > QUIET_MS ? 'Sin señal' : 'En vivo' }, 1000)
+    const watch = setInterval(() => {
+      const quiet = Date.now() - lastData
+      if (!opened || !online || quiet < QUIET_MS) return
+      if (quiet > LOST_MS) return end('Se cortó la señal.')
+      $('status').textContent = $('note').textContent = 'Sin señal'
+    }, 1000)
     timer = setTimeout(() => end('No se pudo conectar desde esta red. Probá con otro Wi-Fi o con datos móviles.'), CONNECT_MS)
 
     const receive = async (data) => {
@@ -36,7 +41,10 @@ async function enter (password, site) {
         opened = true
         return resolve()
       }
-      if (typeof data !== 'string') return view.packet(new Uint8Array(data, 0, 1)[0], new Uint8Array(data, 1))
+      if (typeof data !== 'string') {
+        if ($('status').textContent === 'Sin señal') $('status').textContent = 'En vivo'
+        return view.packet(new Uint8Array(data, 0, 1)[0], new Uint8Array(data, 1))
+      }
       online = JSON.parse(data).online
       $('status').textContent = online ? 'En vivo' : 'Celular desconectado'
       view.close(online ? 'Esperando la imagen…' : 'La PC no tiene conexión con el celular')
